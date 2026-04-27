@@ -109,6 +109,10 @@ $AEGIS_SECRETS_PATH/
 
 Configure Dropbox credentials if you want to upload backups:
 
+To get `YOUR_DROPBOX_APP_KEY` and `YOUR_DROPBOX_APP_SECRET`, open the
+[Dropbox App Console](https://www.dropbox.com/developers/apps), select your
+application, and copy the values shown as `App key` and `App secret`.
+
 ```bash
 python3 ./authenticateDropbox.py \
   --app-key YOUR_DROPBOX_APP_KEY \
@@ -256,7 +260,9 @@ In the Dropbox App Console:
 https://www.dropbox.com/developers/apps
 ```
 
-Create a scoped app, enable `files.content.write`, and add this redirect URI:
+Create a scoped app, then open the application page and copy the values shown
+as `App key` and `App secret`. Enable `files.content.write`, and add this
+redirect URI:
 
 ```text
 http://127.0.0.1:53682/callback
