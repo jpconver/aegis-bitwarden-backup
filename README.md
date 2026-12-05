@@ -26,42 +26,81 @@ The project uses three concepts:
 - `sha256sum`
 - Python packages from `requirements.txt`
 
-Setup:
+## Full PC Setup Or Recovery
+
+Use this checklist on a new machine. Complete the common setup first, then
+choose either the recovery path or the new-backup path.
+
+### Common Setup
+
+Clone the repository:
+
+```bash
+mkdir -p ~/workspaces
+cd ~/workspaces
+git clone git@github.com:YOUR_USER/aegis-bitwarden-backup.git
+cd aegis-bitwarden-backup
+```
+
+Install the Python dependencies and keep the virtual environment active:
 
 ```bash
 source ./setup_venv.sh
 ```
 
-Or install dependencies manually:
+Alternatively, install the dependencies manually with
+`pip install -r requirements.txt`.
+
+Create the local config:
 
 ```bash
-pip install -r requirements.txt
+mkdir -p ~/.config/aegis
+cat > ~/.config/aegis/config.env <<'EOF'
+AEGIS_SECRETS_PATH="$HOME/projects/security/secrets"
+AEGIS_STATE_DIR="$HOME/.config/aegis"
+AEGIS_DROPBOX_CREDENTIALS_FILE="$HOME/.config/aegis/dropbox.json"
+EOF
 ```
 
-## Recover From A Downloaded `source.7z`
-
-Use this procedure when you already have a backup archive and want to restore
-the encrypted source exports and generate readable JSON files.
-
-After cloning the repository and installing the requirements, copy the archive
-to the secrets directory. Copy its checksum too when it is available:
+Create the base secrets directory:
 
 ```bash
-cd ~/workspaces/aegis-bitwarden-backup
+mkdir -p "$HOME/projects/security/secrets"
+```
 
+The secrets directory uses this layout:
+
+```text
+$AEGIS_SECRETS_PATH/
+  source/            encrypted exports
+  source.7z          encrypted backup archive
+  source.7z.sha256   checksum for accidental corruption detection
+  target/            temporary derived plaintext output
+  backups/           previous source.7z copies
+```
+
+Continue with exactly one of the following paths.
+
+### Recover From An Existing `source.7z`
+
+Use this path when you downloaded an existing backup and want to reconstruct
+the encrypted source exports and generate readable JSON files.
+
+Copy the archive to the secrets directory. If you also downloaded its checksum,
+copy that alongside it:
+
+```bash
 recovery_secrets="$HOME/projects/security/secrets"
-mkdir -p "$recovery_secrets"
 
 cp ~/Downloads/source.7z "$recovery_secrets/source.7z"
-cp ~/Downloads/source.7z.sha256 "$recovery_secrets/source.7z.sha256" # optional
+if [[ -f ~/Downloads/source.7z.sha256 ]]; then
+  cp ~/Downloads/source.7z.sha256 "$recovery_secrets/source.7z.sha256"
+fi
 ```
 
 Restore `source/` and generate the decrypted JSON files:
 
 ```bash
-source ./setup_venv.sh
-
-recovery_secrets="$HOME/projects/security/secrets"
 ./generateTargetFromZipFile.sh \
   --secrets-path "$recovery_secrets" \
   --source-root "$recovery_secrets" \
@@ -78,14 +117,60 @@ $HOME/projects/security/secrets/source/   encrypted original exports
 
 The generated files contain plaintext secrets. `/dev/shm` is memory-backed on
 typical Linux systems and is cleared on reboot; remove the recovery directory
-manually when you finish. To restore only the encrypted source exports, without
-decrypting them, run:
+manually when you finish.
+
+To restore only the encrypted exports without decrypting them, run:
 
 ```bash
-recovery_secrets="$HOME/projects/security/secrets"
 ./generateSourceFromZipFile.sh \
   --secrets-path "$recovery_secrets" \
   --source-root "$recovery_secrets"
+```
+
+### Create A New Backup From Exports
+
+Use this path when no previous `source.7z` exists. Create `source/` and place
+the encrypted exports from Aegis and Bitwarden in it:
+
+```bash
+mkdir -p "$HOME/projects/security/secrets/source"
+```
+
+Expected filenames:
+
+```text
+aegis-diario.json
+aegis-vault.json
+bitwarden-diario.json
+bitwarden-vault.json
+```
+
+Create the encrypted archive:
+
+```bash
+./zipSource.sh
+```
+
+Configure Dropbox credentials only if you want to upload backups:
+
+To get `YOUR_DROPBOX_APP_KEY` and `YOUR_DROPBOX_APP_SECRET`, open the
+[Dropbox App Console](https://www.dropbox.com/developers/apps), select your
+application, and copy the values shown as `App key` and `App secret`.
+
+```bash
+python3 ./authenticateDropbox.py \
+  --app-key YOUR_DROPBOX_APP_KEY \
+  --app-secret YOUR_DROPBOX_APP_SECRET \
+  --credentials-file ~/.config/aegis/dropbox.json
+```
+
+This command writes `~/.config/aegis/dropbox.json` with `app_key`,
+`app_secret`, and `refresh_token`. Do not commit that file.
+
+Then upload the archive:
+
+```bash
+./uploadToDropbox.sh
 ```
 
 ## Configuration
@@ -103,95 +188,6 @@ Supported config values:
 AEGIS_SECRETS_PATH
 AEGIS_STATE_DIR
 AEGIS_DROPBOX_CREDENTIALS_FILE
-```
-
-Use the recovery checklist below to create the local config file and directories.
-
-## Full PC Setup Or Recovery
-
-Use this checklist when setting up a fresh machine or rebuilding the workflow
-from scratch.
-
-Clone the repository:
-
-```bash
-mkdir -p ~/workspaces
-cd ~/workspaces
-git clone git@github.com:YOUR_USER/aegis-bitwarden-backup.git
-cd aegis-bitwarden-backup
-```
-
-Create the local config:
-
-```bash
-mkdir -p ~/.config/aegis
-cat > ~/.config/aegis/config.env <<'EOF'
-AEGIS_SECRETS_PATH="$HOME/projects/security/secrets"
-AEGIS_STATE_DIR="$HOME/.config/aegis"
-AEGIS_DROPBOX_CREDENTIALS_FILE="$HOME/.config/aegis/dropbox.json"
-EOF
-```
-
-That creates `~/.config/aegis/config.env` with these contents:
-
-```text
-AEGIS_SECRETS_PATH="$HOME/projects/security/secrets"
-AEGIS_STATE_DIR="$HOME/.config/aegis"
-AEGIS_DROPBOX_CREDENTIALS_FILE="$HOME/.config/aegis/dropbox.json"
-```
-
-Create the secrets directory:
-
-```bash
-mkdir -p "$HOME/projects/security/secrets/source"
-```
-
-The secrets directory uses this layout:
-
-```text
-$AEGIS_SECRETS_PATH/
-  source/            encrypted exports
-  source.7z          encrypted backup archive
-  source.7z.sha256   checksum for accidental corruption detection
-  target/            temporary derived plaintext output
-  backups/           previous source.7z copies
-```
-
-Configure Dropbox credentials if you want to upload backups:
-
-To get `YOUR_DROPBOX_APP_KEY` and `YOUR_DROPBOX_APP_SECRET`, open the
-[Dropbox App Console](https://www.dropbox.com/developers/apps), select your
-application, and copy the values shown as `App key` and `App secret`.
-
-```bash
-python3 ./authenticateDropbox.py \
-  --app-key YOUR_DROPBOX_APP_KEY \
-  --app-secret YOUR_DROPBOX_APP_SECRET \
-  --credentials-file ~/.config/aegis/dropbox.json
-```
-
-This command writes `~/.config/aegis/dropbox.json` with `app_key`,
-`app_secret`, and `refresh_token`. Do not commit that file.
-
-Place encrypted exports in `$HOME/projects/security/secrets/source/`:
-
-```text
-aegis-diario.json
-aegis-vault.json
-bitwarden-diario.json
-bitwarden-vault.json
-```
-
-Create the encrypted archive:
-
-```bash
-./zipSource.sh
-```
-
-Upload it after Dropbox credentials are configured:
-
-```bash
-./uploadToDropbox.sh
 ```
 
 ## Standard Operation
