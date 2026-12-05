@@ -27,7 +27,7 @@ aegis_resolve_secrets_path() {
 }
 
 aegis_resolve_state_dir() {
-  local secrets_path="$1"
+  local resolved_secrets_path="$1"
   local default_state_dir config_parent
 
   default_state_dir="$(aegis_default_config_dir)"
@@ -36,7 +36,7 @@ aegis_resolve_state_dir() {
     config_parent="$(dirname "${default_state_dir}")"
     if [[ ! -d "${config_parent}" ]]; then
       if ! mkdir -p "${config_parent}" 2>/dev/null; then
-        default_state_dir="${secrets_path}/.aegis-state"
+        default_state_dir="${resolved_secrets_path}/.aegis-state"
       fi
     fi
   fi

@@ -356,8 +356,8 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
         )
         path.chmod(0o700)
 
-    def test_generate_target_cleans_target_by_default(self):
-        """Verifies generateTargetFromSource.sh removes plaintext target on exit by default."""
+    def test_generate_target_cleanup_target_removes_plaintext_outputs(self):
+        """Verifies --cleanup-target removes plaintext target on exit."""
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
             secrets_path = temp_root / "secrets"
@@ -379,7 +379,13 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
             env["BITWARDEN_DECODER_PATH"] = str(fake_bitwarden)
 
             result = subprocess.run(
-                ["bash", str(GENERATE_TARGET), "--target-root", str(temp_root / "target-root")],
+                [
+                    "bash",
+                    str(GENERATE_TARGET),
+                    "--target-root",
+                    str(temp_root / "target-root"),
+                    "--cleanup-target",
+                ],
                 input="aegis-pass\nbitwarden-pass\n",
                 capture_output=True,
                 text=True,
@@ -392,8 +398,8 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
             self.assertFalse(target_path.exists())
             self.assertIn("Target will be cleaned automatically", result.stdout)
 
-    def test_generate_target_keep_target_preserves_plaintext_outputs(self):
-        """Verifies --keep-target preserves target and decoders receive passwords via stdin."""
+    def test_generate_target_preserves_plaintext_outputs_by_default(self):
+        """Verifies default target generation preserves target and uses passwords via stdin."""
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
             secrets_path = temp_root / "secrets"
@@ -416,7 +422,7 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
             env["BITWARDEN_DECODER_PATH"] = str(fake_bitwarden)
 
             result = subprocess.run(
-                ["bash", str(GENERATE_TARGET), "--target-root", str(target_root), "--keep-target"],
+                ["bash", str(GENERATE_TARGET), "--target-root", str(target_root)],
                 input="aegis-pass\nbitwarden-pass\n",
                 capture_output=True,
                 text=True,
@@ -438,6 +444,101 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
                 "bitwarden:bitwarden-pass\n",
             )
             self.assertIn("WARNING: keeping plaintext target", result.stderr)
+
+    def test_generate_target_failure_removes_partial_plaintext_outputs(self):
+        """Verifies failed generation does not leave partially decoded secrets."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            secrets_path = temp_root / "secrets"
+            source_path = secrets_path / "source"
+            target_root = temp_root / "target-root"
+            fake_aegis = temp_root / "fakeDecodeAegis.py"
+
+            source_path.mkdir(parents=True)
+            (source_path / "aegis-diario.json").write_text("a\n", encoding="utf-8")
+            (source_path / "aegis-vault.json").write_text("a\n", encoding="utf-8")
+
+            fake_aegis.write_text(
+                """#!/usr/bin/env python3
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--password-stdin", action="store_true")
+parser.add_argument("-o", "--output", required=True)
+parser.add_argument("input_json")
+args = parser.parse_args()
+
+if Path(args.input_json).name == "aegis-vault.json":
+    raise SystemExit(12)
+
+out = Path(args.output)
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text("partial plaintext\n", encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+            fake_aegis.chmod(0o700)
+
+            env = os.environ.copy()
+            env["SECRETS_PATH"] = str(secrets_path)
+            env["AEGIS_DECODER_PATH"] = str(fake_aegis)
+
+            result = subprocess.run(
+                ["bash", str(GENERATE_TARGET), "--target-root", str(target_root)],
+                input="aegis-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((target_root / "target").exists())
+
+    def test_generate_target_prompts_for_each_bitwarden_export_password(self):
+        """Verifies separate Bitwarden exports can use different passwords."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            secrets_path = temp_root / "secrets"
+            source_path = secrets_path / "source"
+            target_root = temp_root / "target-root"
+            fake_aegis = temp_root / "fakeDecodeAegis.py"
+            fake_bitwarden = temp_root / "fakeDecodeBitwarden.py"
+
+            source_path.mkdir(parents=True)
+            (source_path / "aegis-diario.json").write_text("a\n", encoding="utf-8")
+            (source_path / "aegis-vault.json").write_text("a\n", encoding="utf-8")
+            (source_path / "bitwarden-personal.json").write_text("b\n", encoding="utf-8")
+            (source_path / "bitwarden-vault.json").write_text("b\n", encoding="utf-8")
+
+            self._write_fake_decoder(fake_aegis, "aegis")
+            self._write_fake_decoder(fake_bitwarden, "bitwarden")
+
+            env = os.environ.copy()
+            env["SECRETS_PATH"] = str(secrets_path)
+            env["AEGIS_DECODER_PATH"] = str(fake_aegis)
+            env["BITWARDEN_DECODER_PATH"] = str(fake_bitwarden)
+
+            result = subprocess.run(
+                ["bash", str(GENERATE_TARGET), "--target-root", str(target_root)],
+                input="aegis-pass\npersonal-pass\nvault-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            target_path = target_root / "target"
+            self.assertEqual(
+                (target_path / "bitwarden-personal-json").read_text(encoding="utf-8"),
+                "bitwarden:personal-pass\n",
+            )
+            self.assertEqual(
+                (target_path / "bitwarden-vault-json").read_text(encoding="utf-8"),
+                "bitwarden:vault-pass\n",
+            )
 
 
 if __name__ == "__main__":

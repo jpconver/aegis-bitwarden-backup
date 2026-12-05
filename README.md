@@ -14,7 +14,7 @@ The project uses three concepts:
 
 - Normal workflows prompt for passwords interactively.
 - The shell scripts pass decoder passwords to Python through `stdin`, not through argv or environment variables.
-- `target/` is cleaned automatically by default. Use `--keep-target` only when you need to inspect the derived files.
+- `target/` is kept by default for inspection. Use `--cleanup-target` when you want it removed automatically on exit.
 - `source.7z.sha256` detects accidental corruption only. It is not an authenticity check if an attacker can replace both files.
 - `7z` requires passwords via `-p...`, so `zipSource.sh` and `generateSourceFromZipFile.sh` still have residual argv exposure while `7z` is running.
 
@@ -191,14 +191,26 @@ The Aegis files must be encrypted Aegis JSON exports.
 
 Bitwarden files are optional, but when present they must be password-protected
 encrypted JSON exports. The derived plaintext Bitwarden JSON is written only to
-`target/`.
+`target/`. Target generation asks for the password of each Bitwarden export
+separately, so the vaults do not need to share a password.
+
+### In Short: Which Script to Use
+
+- `generateSourceFromZipFile.sh`: extracts the original files from the backup.
+  It opens `source.7z` and restores `source/`, but the Aegis and Bitwarden
+  exports remain encrypted. Use it when you only need to restore or preserve
+  the source files without viewing their secrets.
+- `generateTargetFromZipFile.sh`: restores the backup and makes its contents
+  readable. It first performs the same restore as the previous script, then
+  decrypts the exports into `target/`. Use it when you need to inspect the
+  recovered keys and data; `target/` contains sensitive plaintext information.
 
 ## Inspect Derived Plaintext
 
 Generate `target/` from the current source:
 
 ```bash
-./generateTargetFromSource.sh --keep-target
+./generateTargetFromSource.sh
 ```
 
 Expected derived files:
@@ -210,7 +222,8 @@ bitwarden-diario-json
 bitwarden-vault-json
 ```
 
-Without `--keep-target`, `target/` is removed automatically before the script exits.
+By default, `target/` is kept so you can inspect the generated plaintext files.
+Use `--cleanup-target` to remove it automatically before the script exits.
 
 ## RAM-Backed Paths
 

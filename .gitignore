@@ -1,2 +1,25 @@
-__pycache__
+# Python-generated files
+__pycache__/
+*.py[cod]
 
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+config.env
+dropbox.json
+*.pem
+*.key
+
+# Encrypted source exports and derived plaintext
+/source/
+/target/
+/tmp_extract/
+aegis-*.json
+bitwarden-*.json
+
+# Backup archives, checksums, and local workflow state
+*.7z
+*.7z.sha256
+/backups/
+/.aegis-state/

@@ -19,7 +19,8 @@ Genera target a partir del source actual. target es derivado temporal.
 
 Opciones:
   --paranoid                Exige usar /dev/shm para target
-  --keep-target             Conserva target al finalizar. Default: cleanup automatico
+  --keep-target             Conserva target al finalizar (default)
+  --cleanup-target          Borra target automaticamente al finalizar
   --use-last-source         Fuerza usar el ultimo source_root guardado
   --source-root PATH        Lee source desde PATH/source
   --target-root PATH        Escribe target en PATH/target
@@ -34,7 +35,10 @@ source_root_arg=""
 target_root_arg=""
 use_last_source=0
 using_last_source=0
-keep_target=0
+keep_target=1
+# Keep cleanup armed until generation completes successfully so failures and
+# interruptions do not leave partially decoded secrets behind.
+cleanup_target_on_exit=1
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -44,6 +48,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --keep-target)
       keep_target=1
+      shift
+      ;;
+    --cleanup-target)
+      keep_target=0
       shift
       ;;
     -h|--help)
@@ -122,7 +130,6 @@ fi
 
 readonly target_root="${target_root_arg:-$default_target_root}"
 readonly target_path="$target_root/target"
-cleanup_target_on_exit=1
 
 cleanup() {
   if [[ "$cleanup_target_on_exit" -eq 1 ]]; then
@@ -204,19 +211,19 @@ bitwarden_files=("$source_path"/bitwarden*.json)
 shopt -u nullglob
 
 if (( ${#bitwarden_files[@]} > 0 )); then
-  read -rsp "Password del export de Bitwarden: " bitwarden_password
-  printf "\n"
-
   for bitwarden_file in "${bitwarden_files[@]}"; do
     base_name="$(basename "$bitwarden_file" .json)"
+    read -rsp "Password del export de Bitwarden ${base_name}.json: " bitwarden_password
+    printf "\n"
+
     run_decoder_with_stdin "$bitwarden_password" \
       "$bitwarden_decoder_path" \
       --password-stdin \
       -o "$target_path/${base_name}-json" \
       "$bitwarden_file"
-  done
 
-  unset bitwarden_password
+    unset bitwarden_password
+  done
 fi
 
 printf 'Target generated at: %s\n' "$target_path"

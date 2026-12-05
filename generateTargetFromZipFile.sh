@@ -13,7 +13,8 @@ Wrapper de conveniencia: restaura source desde source.7z y luego genera target.
 
 Opciones:
   --paranoid                Exige usar /dev/shm para restore/generacion temporal
-  --keep-target             Conserva target al finalizar. Default: cleanup automatico
+  --keep-target             Conserva target al finalizar (default)
+  --cleanup-target          Borra target automaticamente al finalizar
   --secrets-path PATH       Cambia la base persistente (default: ~/projects/security/secrets)
   --source-root PATH        Restaura source bajo PATH/source y lo usa para generar target
   --target-root PATH        Escribe target en PATH/target
@@ -26,6 +27,7 @@ secrets_path_arg=""
 source_root_arg=""
 target_root_arg=""
 keep_target=0
+cleanup_target=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,6 +37,12 @@ while [[ $# -gt 0 ]]; do
       ;;
     --keep-target)
       keep_target=1
+      cleanup_target=0
+      shift
+      ;;
+    --cleanup-target)
+      keep_target=0
+      cleanup_target=1
       shift
       ;;
     -h|--help)
@@ -92,6 +100,9 @@ if [[ -n "$target_root_arg" ]]; then
 fi
 if [[ "$keep_target" == "1" ]]; then
   target_args+=(--keep-target)
+fi
+if [[ "$cleanup_target" == "1" ]]; then
+  target_args+=(--cleanup-target)
 fi
 
 "$script_dir/generateSourceFromZipFile.sh" "${restore_args[@]}"
