@@ -29,13 +29,63 @@ The project uses three concepts:
 Setup:
 
 ```bash
-./setup_venv.sh
+source ./setup_venv.sh
 ```
 
 Or install dependencies manually:
 
 ```bash
 pip install -r requirements.txt
+```
+
+## Recover From A Downloaded `source.7z`
+
+Use this procedure when you already have a backup archive and want to restore
+the encrypted source exports and generate readable JSON files.
+
+After cloning the repository and installing the requirements, copy the archive
+to the secrets directory. Copy its checksum too when it is available:
+
+```bash
+cd ~/workspaces/aegis-bitwarden-backup
+
+recovery_secrets="$HOME/projects/security/secrets"
+mkdir -p "$recovery_secrets"
+
+cp ~/Downloads/source.7z "$recovery_secrets/source.7z"
+cp ~/Downloads/source.7z.sha256 "$recovery_secrets/source.7z.sha256" # optional
+```
+
+Restore `source/` and generate the decrypted JSON files:
+
+```bash
+source ./setup_venv.sh
+
+recovery_secrets="$HOME/projects/security/secrets"
+./generateTargetFromZipFile.sh \
+  --secrets-path "$recovery_secrets" \
+  --source-root "$recovery_secrets" \
+  --target-root /dev/shm/aegis-recovery
+```
+
+The command requests the archive password, the Aegis export password, and one
+password for each Bitwarden export. When it succeeds, the results are in:
+
+```text
+$HOME/projects/security/secrets/source/   encrypted original exports
+/dev/shm/aegis-recovery/target/           decrypted JSON files
+```
+
+The generated files contain plaintext secrets. `/dev/shm` is memory-backed on
+typical Linux systems and is cleared on reboot; remove the recovery directory
+manually when you finish. To restore only the encrypted source exports, without
+decrypting them, run:
+
+```bash
+recovery_secrets="$HOME/projects/security/secrets"
+./generateSourceFromZipFile.sh \
+  --secrets-path "$recovery_secrets" \
+  --source-root "$recovery_secrets"
 ```
 
 ## Configuration

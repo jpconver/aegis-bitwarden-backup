@@ -17,6 +17,7 @@ DECODE_BITWARDEN = ROOT / "decodeBitwarden.py"
 ZIP_SOURCE = ROOT / "zipSource.sh"
 RESTORE_SOURCE = ROOT / "generateSourceFromZipFile.sh"
 GENERATE_TARGET = ROOT / "generateTargetFromSource.sh"
+GENERATE_TARGET_FROM_ZIP = ROOT / "generateTargetFromZipFile.sh"
 
 
 class DecodeSmokeTests(unittest.TestCase):
@@ -355,6 +356,70 @@ out.write_text("%s:" + password + "\\n", encoding="utf-8")
             encoding="utf-8",
         )
         path.chmod(0o700)
+
+    @unittest.skipUnless(shutil.which("7z"), "7z no esta instalado")
+    def test_generate_target_from_zip_uses_the_source_it_just_restored(self):
+        """Verifies the wrapper ignores an older persistent source directory."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            secrets_path = temp_root / "secrets"
+            state_dir = temp_root / "state"
+            home_path = temp_root / "home"
+            source_path = secrets_path / "source"
+            target_root = temp_root / "target-root"
+            fake_aegis = temp_root / "fakeDecodeAegis.py"
+
+            source_path.mkdir(parents=True)
+            home_path.mkdir(parents=True)
+            (source_path / "aegis-diario.json").write_text("current\n", encoding="utf-8")
+            (source_path / "aegis-vault.json").write_text("current\n", encoding="utf-8")
+            self._write_fake_decoder(fake_aegis, "aegis")
+
+            env = os.environ.copy()
+            env["SECRETS_PATH"] = str(secrets_path)
+            env["AEGIS_STATE_DIR"] = str(state_dir)
+            env["AEGIS_DECODER_PATH"] = str(fake_aegis)
+            env["HOME"] = str(home_path)
+
+            zip_result = subprocess.run(
+                ["bash", str(ZIP_SOURCE)],
+                input="archive-pass\narchive-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+            )
+            self.assertEqual(zip_result.returncode, 0, zip_result.stderr)
+
+            # Leave an incomplete persistent source behind. The wrapper must
+            # still decode the complete source restored from the archive.
+            (source_path / "aegis-vault.json").unlink()
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(GENERATE_TARGET_FROM_ZIP),
+                    "--target-root",
+                    str(target_root),
+                ],
+                input="archive-pass\naegis-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            last_source_root = Path(
+                (state_dir / "last_source_root").read_text(encoding="utf-8").strip()
+            )
+            try:
+                self.assertIn("Using last saved source root", result.stdout)
+                self.assertTrue((target_root / "target" / "aegis-diario-json").is_file())
+                self.assertTrue((target_root / "target" / "aegis-vault-json").is_file())
+            finally:
+                if last_source_root != secrets_path:
+                    shutil.rmtree(last_source_root, ignore_errors=True)
 
     def test_generate_target_cleanup_target_removes_plaintext_outputs(self):
         """Verifies --cleanup-target removes plaintext target on exit."""

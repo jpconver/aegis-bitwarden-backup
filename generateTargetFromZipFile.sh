@@ -94,6 +94,10 @@ fi
 if [[ -n "$source_root_arg" ]]; then
   restore_args+=(--source-root "$source_root_arg")
   target_args+=(--source-root "$source_root_arg")
+else
+  # Always decode the source restored by the command above, even when an older
+  # persistent source directory already exists.
+  target_args+=(--use-last-source)
 fi
 if [[ -n "$target_root_arg" ]]; then
   target_args+=(--target-root "$target_root_arg")
