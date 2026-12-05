@@ -18,6 +18,7 @@ ZIP_SOURCE = ROOT / "zipSource.sh"
 RESTORE_SOURCE = ROOT / "generateSourceFromZipFile.sh"
 GENERATE_TARGET = ROOT / "generateTargetFromSource.sh"
 GENERATE_TARGET_FROM_ZIP = ROOT / "generateTargetFromZipFile.sh"
+BOOTSTRAP = ROOT / "bootstrap.sh"
 
 
 class DecodeSmokeTests(unittest.TestCase):
@@ -604,6 +605,92 @@ out.write_text("partial plaintext\n", encoding="utf-8")
                 (target_path / "bitwarden-vault-json").read_text(encoding="utf-8"),
                 "bitwarden:vault-pass\n",
             )
+
+
+@unittest.skipUnless(shutil.which("7z"), "7z no esta instalado")
+class BootstrapTests(unittest.TestCase):
+    """End-to-end tests for unattended local archive recovery."""
+
+    def test_bootstrap_recovers_a_local_archive(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            backup_path = temp_root / "download"
+            recovery_path = temp_root / "recovery"
+            target_root = temp_root / "plaintext"
+            home_path = temp_root / "home"
+            source_path = backup_path / "source"
+            fake_aegis = temp_root / "fakeDecodeAegis.py"
+
+            source_path.mkdir(parents=True)
+            recovery_path.mkdir(parents=True)
+            home_path.mkdir(parents=True)
+            (source_path / "aegis-diario.json").write_text("encrypted\n", encoding="utf-8")
+            (source_path / "aegis-vault.json").write_text("encrypted\n", encoding="utf-8")
+
+            fake_aegis.write_text(
+                """#!/usr/bin/env python3
+import argparse
+import sys
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--password-stdin", action="store_true")
+parser.add_argument("-o", "--output", required=True)
+parser.add_argument("input_json")
+args = parser.parse_args()
+password = sys.stdin.readline().rstrip("\\r\\n")
+Path(args.output).write_text("decoded:" + password + "\\n", encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+            fake_aegis.chmod(0o700)
+
+            zip_env = os.environ.copy()
+            zip_env["SECRETS_PATH"] = str(backup_path)
+            zip_env["AEGIS_STATE_DIR"] = str(temp_root / "zip-state")
+            zip_env["HOME"] = str(home_path)
+            zip_result = subprocess.run(
+                ["bash", str(ZIP_SOURCE)],
+                input="archive-pass\narchive-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=zip_env,
+            )
+            self.assertEqual(zip_result.returncode, 0, zip_result.stderr)
+
+            env = os.environ.copy()
+            env["HOME"] = str(home_path)
+            env["AEGIS_DECODER_PATH"] = str(fake_aegis)
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(BOOTSTRAP),
+                    "--recover",
+                    str(backup_path / "source.7z"),
+                    "--checksum",
+                    str(backup_path / "source.7z.sha256"),
+                    "--secrets-path",
+                    str(recovery_path),
+                    "--target-root",
+                    str(target_root),
+                    "--skip-venv",
+                ],
+                input="archive-pass\naegis-pass\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env=env,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((recovery_path / "source.7z").is_file())
+            self.assertTrue((recovery_path / "source" / "aegis-diario.json").is_file())
+            self.assertEqual(
+                (target_root / "target" / "aegis-vault-json").read_text(encoding="utf-8"),
+                "decoded:aegis-pass\n",
+            )
+            self.assertTrue((home_path / ".config" / "aegis" / "config.env").is_file())
 
 
 if __name__ == "__main__":

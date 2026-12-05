@@ -28,10 +28,39 @@ The project uses three concepts:
 
 ## Full PC Setup Or Recovery
 
-Use this checklist on a new machine. Complete the common setup first, then
-choose either the recovery path or the new-backup path.
+For the fastest setup on a new machine, clone the repository and run the
+interactive bootstrap:
 
-### Common Setup
+```bash
+mkdir -p ~/workspaces
+cd ~/workspaces
+git clone git@github.com:YOUR_USER/aegis-bitwarden-backup.git
+cd aegis-bitwarden-backup
+./bootstrap.sh
+```
+
+The menu can recover everything from a local `source.7z`, restore only the
+encrypted exports, or initialize a new backup. The same flows can run directly:
+
+```bash
+./bootstrap.sh --recover ~/Downloads/source.7z
+./bootstrap.sh --restore-only ~/Downloads/source.7z
+./bootstrap.sh --new-backup
+```
+
+The bootstrap creates the local configuration and, when decryption is needed,
+the Python environment. It detects an adjacent `source.7z.sha256`, preserves an
+existing archive before replacing it, and then runs the normal scripts. It does
+not download from Dropbox; first place the archive in Downloads or copy it from
+external storage.
+
+### Manual Setup And Recovery
+
+Use the following steps when you need to customize paths or troubleshoot the
+automated flow. Complete the common setup first, then choose either the recovery
+path or the new-backup path.
+
+#### Common Setup
 
 Clone the repository:
 
@@ -81,7 +110,7 @@ $AEGIS_SECRETS_PATH/
 
 Continue with exactly one of the following paths.
 
-### Recover From An Existing `source.7z`
+#### Recover From An Existing `source.7z`
 
 Use this path when you downloaded an existing backup and want to reconstruct
 the encrypted source exports and generate readable JSON files.
@@ -127,7 +156,7 @@ To restore only the encrypted exports without decrypting them, run:
   --source-root "$recovery_secrets"
 ```
 
-### Create A New Backup From Exports
+#### Create A New Backup From Exports
 
 Use this path when no previous `source.7z` exists. Create `source/` and place
 the encrypted exports from Aegis and Bitwarden in it:
@@ -377,6 +406,7 @@ python3 ./uploadToDropbox.py \
 
 ## Scripts
 
+- `bootstrap.sh`: automates first-time setup, local archive recovery, and new-backup initialization.
 - `zipSource.sh`: compresses `source/` into `source.7z` and writes `source.7z.sha256`.
 - `generateSourceFromZipFile.sh`: verifies the checksum when present and restores `source/`.
 - `generateTargetFromSource.sh`: generates temporary decrypted `target/` output.
@@ -391,6 +421,7 @@ python3 ./uploadToDropbox.py \
 Most scripts support `--help`:
 
 ```bash
+./bootstrap.sh --help
 ./zipSource.sh --help
 ./generateSourceFromZipFile.sh --help
 ./generateTargetFromSource.sh --help
