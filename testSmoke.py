@@ -666,7 +666,7 @@ Path(args.output).write_text("decoded:" + password + "\\n", encoding="utf-8")
                 [
                     "bash",
                     str(BOOTSTRAP),
-                    "--recover",
+                    "--inspect",
                     str(backup_path / "source.7z"),
                     "--checksum",
                     str(backup_path / "source.7z.sha256"),

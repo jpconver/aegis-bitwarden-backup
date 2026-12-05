@@ -10,14 +10,6 @@ The project uses three concepts:
 - `source.7z`: encrypted archive of `source/`. This is the persistent backup.
 - `target/`: decrypted derived output for inspection. This is temporary and contains plaintext secrets.
 
-## Security Model
-
-- Normal workflows prompt for passwords interactively.
-- The shell scripts pass decoder passwords to Python through `stdin`, not through argv or environment variables.
-- `target/` is kept by default for inspection. Use `--cleanup-target` when you want it removed automatically on exit.
-- `source.7z.sha256` detects accidental corruption only. It is not an authenticity check if an attacker can replace both files.
-- `7z` requires passwords via `-p...`, so `zipSource.sh` and `generateSourceFromZipFile.sh` still have residual argv exposure while `7z` is running.
-
 ## Requirements
 
 - `bash`
@@ -39,14 +31,21 @@ cd aegis-bitwarden-backup
 ./bootstrap.sh
 ```
 
-The menu can recover everything from a local `source.7z`, restore only the
-encrypted exports, or initialize a new backup. The same flows can run directly:
+For normal recovery, choose **Restore for normal use**. This extracts the
+original encrypted exports so you can import them into Aegis and Bitwarden.
+Choose plaintext inspection only for an emergency where you need to read the
+stored secrets outside the applications.
+
+The same flows can run directly:
 
 ```bash
-./bootstrap.sh --recover ~/Downloads/source.7z
-./bootstrap.sh --restore-only ~/Downloads/source.7z
+./bootstrap.sh --restore ~/Downloads/source.7z
+./bootstrap.sh --inspect ~/Downloads/source.7z  # emergency plaintext inspection
 ./bootstrap.sh --new-backup
 ```
+
+The older `--restore-only` and `--recover` names remain available as compatible
+aliases.
 
 The bootstrap creates the local configuration and, when decryption is needed,
 the Python environment. It detects an adjacent `source.7z.sha256`, preserves an
@@ -54,36 +53,83 @@ existing archive before replacing it, and then runs the normal scripts. It does
 not download from Dropbox; first place the archive in Downloads or copy it from
 external storage.
 
-### Manual Setup And Recovery
+## Resume Normal Operation After Recovery
 
-Use the following steps when you need to customize paths or troubleshoot the
-automated flow. Complete the common setup first, then choose either the recovery
-path or the new-backup path.
+Normal recovery stops with encrypted JSON exports under:
 
-#### Common Setup
+```text
+$HOME/projects/security/secrets/source/
+```
 
-Clone the repository:
+Import the appropriate `aegis-*.json` files into Aegis and the
+`bitwarden-*.json` files into Bitwarden, using their export passwords when the
+applications request them. Make all changes inside Aegis or Bitwarden, not in
+`target/`. The plaintext `target/` output is only for emergency inspection and
+is never used to build the next backup.
+
+## Update The Backup After Changes
+
+Use this flow when Aegis or Bitwarden changed and you need to refresh the
+backup.
+
+Export the changed vaults from Aegis or Bitwarden, then copy the encrypted JSON
+files into:
+
+```text
+$AEGIS_SECRETS_PATH/source/
+```
+
+Use the filenames documented under **Expected Source Files** below. Replace only
+the files that changed.
+
+Rebuild the encrypted archive:
+
+```bash
+cd ~/workspaces/aegis-bitwarden-backup
+./zipSource.sh
+```
+
+The archive password is requested twice and must match. The script writes
+`source.7z`, writes `source.7z.sha256`, and backs up any previous archive under
+`backups/`.
+
+Upload the new archive if Dropbox upload is configured:
+
+```bash
+./uploadToDropbox.sh
+```
+
+This is the normal working loop:
+
+```text
+Aegis / Bitwarden
+  -> encrypted JSON exports
+  -> source/
+  -> source.7z
+  -> Dropbox or external storage
+```
+
+There is no supported flow that edits `target/` and encrypts it back into an
+application export.
+
+## Manual Setup And Recovery
+
+Use this section to customize paths or troubleshoot the bootstrap.
+
+### Common Setup
 
 ```bash
 mkdir -p ~/workspaces
 cd ~/workspaces
 git clone git@github.com:YOUR_USER/aegis-bitwarden-backup.git
 cd aegis-bitwarden-backup
-```
-
-Install the Python dependencies and keep the virtual environment active:
-
-```bash
 source ./setup_venv.sh
 ```
 
-Alternatively, install the dependencies manually with
-`pip install -r requirements.txt`.
-
-Create the local config:
+Create the local config and base secrets directory:
 
 ```bash
-mkdir -p ~/.config/aegis
+mkdir -p ~/.config/aegis "$HOME/projects/security/secrets"
 cat > ~/.config/aegis/config.env <<'EOF'
 AEGIS_SECRETS_PATH="$HOME/projects/security/secrets"
 AEGIS_STATE_DIR="$HOME/.config/aegis"
@@ -91,43 +137,21 @@ AEGIS_DROPBOX_CREDENTIALS_FILE="$HOME/.config/aegis/dropbox.json"
 EOF
 ```
 
-Create the base secrets directory:
-
-```bash
-mkdir -p "$HOME/projects/security/secrets"
-```
-
-The secrets directory uses this layout:
-
-```text
-$AEGIS_SECRETS_PATH/
-  source/            encrypted exports
-  source.7z          encrypted backup archive
-  source.7z.sha256   checksum for accidental corruption detection
-  target/            temporary derived plaintext output
-  backups/           previous source.7z copies
-```
-
-Continue with exactly one of the following paths.
-
-#### Recover From An Existing `source.7z`
-
-Use this path when you downloaded an existing backup and want to reconstruct
-the encrypted source exports and generate readable JSON files.
-
-Copy the archive to the secrets directory. If you also downloaded its checksum,
-copy that alongside it:
+### Restore Encrypted Exports For Normal Use
 
 ```bash
 recovery_secrets="$HOME/projects/security/secrets"
-
 cp ~/Downloads/source.7z "$recovery_secrets/source.7z"
 if [[ -f ~/Downloads/source.7z.sha256 ]]; then
   cp ~/Downloads/source.7z.sha256 "$recovery_secrets/source.7z.sha256"
 fi
+
+./generateSourceFromZipFile.sh \
+  --secrets-path "$recovery_secrets" \
+  --source-root "$recovery_secrets"
 ```
 
-Restore `source/` and generate the decrypted JSON files:
+### Generate Plaintext For Emergency Inspection
 
 ```bash
 ./generateTargetFromZipFile.sh \
@@ -136,70 +160,17 @@ Restore `source/` and generate the decrypted JSON files:
   --target-root /dev/shm/aegis-recovery
 ```
 
-The command requests the archive password, the Aegis export password, and one
-password for each Bitwarden export. When it succeeds, the results are in:
+This requests the archive password, the Aegis export password, and one password
+for each Bitwarden export. Remove `/dev/shm/aegis-recovery/target/` when you
+finish inspecting it.
 
-```text
-$HOME/projects/security/secrets/source/   encrypted original exports
-/dev/shm/aegis-recovery/target/           decrypted JSON files
-```
+### Initialize A New Backup Manually
 
-The generated files contain plaintext secrets. `/dev/shm` is memory-backed on
-typical Linux systems and is cleared on reboot; remove the recovery directory
-manually when you finish.
-
-To restore only the encrypted exports without decrypting them, run:
-
-```bash
-./generateSourceFromZipFile.sh \
-  --secrets-path "$recovery_secrets" \
-  --source-root "$recovery_secrets"
-```
-
-#### Create A New Backup From Exports
-
-Use this path when no previous `source.7z` exists. Create `source/` and place
-the encrypted exports from Aegis and Bitwarden in it:
-
-```bash
-mkdir -p "$HOME/projects/security/secrets/source"
-```
-
-Expected filenames:
-
-```text
-aegis-diario.json
-aegis-vault.json
-bitwarden-diario.json
-bitwarden-vault.json
-```
-
-Create the encrypted archive:
+Create `$HOME/projects/security/secrets/source/`, place the encrypted exports
+listed below in it, and run:
 
 ```bash
 ./zipSource.sh
-```
-
-Configure Dropbox credentials only if you want to upload backups:
-
-To get `YOUR_DROPBOX_APP_KEY` and `YOUR_DROPBOX_APP_SECRET`, open the
-[Dropbox App Console](https://www.dropbox.com/developers/apps), select your
-application, and copy the values shown as `App key` and `App secret`.
-
-```bash
-python3 ./authenticateDropbox.py \
-  --app-key YOUR_DROPBOX_APP_KEY \
-  --app-secret YOUR_DROPBOX_APP_SECRET \
-  --credentials-file ~/.config/aegis/dropbox.json
-```
-
-This command writes `~/.config/aegis/dropbox.json` with `app_key`,
-`app_secret`, and `refresh_token`. Do not commit that file.
-
-Then upload the archive:
-
-```bash
-./uploadToDropbox.sh
 ```
 
 ## Configuration
@@ -217,38 +188,6 @@ Supported config values:
 AEGIS_SECRETS_PATH
 AEGIS_STATE_DIR
 AEGIS_DROPBOX_CREDENTIALS_FILE
-```
-
-## Standard Operation
-
-Use this flow when Aegis or Bitwarden changed and you need to refresh the
-backup.
-
-Export the changed vaults from Aegis or Bitwarden, then copy the encrypted JSON
-files into:
-
-```text
-$AEGIS_SECRETS_PATH/source/
-```
-
-Use the expected filenames from the next section. Replace only the files that
-changed.
-
-Rebuild the encrypted archive:
-
-```bash
-cd ~/workspaces/aegis-bitwarden-backup
-./zipSource.sh
-```
-
-The archive password is requested twice and must match. The script writes
-`source.7z`, writes `source.7z.sha256`, and backs up any previous archive under
-`backups/`.
-
-Upload the new archive if Dropbox upload is configured:
-
-```bash
-./uploadToDropbox.sh
 ```
 
 ## Expected Source Files
@@ -296,6 +235,10 @@ aegis-vault-json
 bitwarden-diario-json
 bitwarden-vault-json
 ```
+
+The Aegis outputs are plaintext seed summaries despite their legacy `-json`
+names. The Bitwarden outputs are decrypted JSON documents. All of them contain
+sensitive plaintext and are intended only for inspection.
 
 By default, `target/` is kept so you can inspect the generated plaintext files.
 Use `--cleanup-target` to remove it automatically before the script exits.
@@ -427,6 +370,14 @@ Most scripts support `--help`:
 ./generateTargetFromSource.sh --help
 ./generateTargetFromZipFile.sh --help
 ```
+
+## Security Model
+
+- Normal workflows prompt for passwords interactively.
+- The shell scripts pass decoder passwords to Python through `stdin`, not through argv or environment variables.
+- `target/` is kept by default for inspection. Use `--cleanup-target` when you want it removed automatically on exit.
+- `source.7z.sha256` detects accidental corruption only. It is not an authenticity check if an attacker can replace both files.
+- `7z` requires passwords via `-p...`, so `zipSource.sh` and `generateSourceFromZipFile.sh` still have residual argv exposure while `7z` is running.
 
 ## Password Handling
 

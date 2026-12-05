@@ -14,20 +14,24 @@ usage() {
   cat <<'EOF'
 Uso:
   ./bootstrap.sh
-  ./bootstrap.sh --recover PATH [opciones]
-  ./bootstrap.sh --restore-only PATH [opciones]
+  ./bootstrap.sh --restore PATH [opciones]
+  ./bootstrap.sh --inspect PATH [opciones]
   ./bootstrap.sh --new-backup [opciones]
 
 Modos:
-  --recover PATH             Restaura source.7z y genera los JSON descifrados
-  --restore-only PATH        Restaura solamente los exports cifrados
+  --restore PATH             Restaura los exports cifrados para uso normal
+  --inspect PATH             Ademas genera plaintext para inspeccion de emergencia
   --new-backup               Inicializa o genera un backup desde source/
+
+Aliases compatibles:
+  --restore-only PATH        Alias de --restore
+  --recover PATH             Alias de --inspect
 
 Opciones:
   --checksum PATH            Checksum del archivo descargado (default: PATH.sha256)
   --secrets-path PATH        Directorio persistente de secretos
-  --target-root PATH         Directorio base para los JSON descifrados
-  --paranoid                 Exige usar /dev/shm para los JSON descifrados
+  --target-root PATH         Directorio base para la salida plaintext
+  --paranoid                 Exige usar /dev/shm para la salida plaintext
   --skip-venv                No crea ni activa .venv
   -h, --help                 Muestra esta ayuda
 
@@ -54,14 +58,14 @@ set_mode() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --recover)
-      [[ $# -ge 2 ]] || { printf 'Error: --recover requiere un archivo.\n' >&2; exit 1; }
+    --inspect|--recover)
+      [[ $# -ge 2 ]] || { printf 'Error: --inspect requiere un archivo.\n' >&2; exit 1; }
       set_mode recover
       archive_arg="$2"
       shift 2
       ;;
-    --restore-only)
-      [[ $# -ge 2 ]] || { printf 'Error: --restore-only requiere un archivo.\n' >&2; exit 1; }
+    --restore|--restore-only)
+      [[ $# -ge 2 ]] || { printf 'Error: --restore requiere un archivo.\n' >&2; exit 1; }
       set_mode restore-only
       archive_arg="$2"
       shift 2
@@ -114,14 +118,14 @@ if [[ -z "$mode" ]]; then
   cat <<'EOF'
 Que queres hacer?
 
-  1) Recuperar todo desde source.7z
-  2) Restaurar solamente los exports cifrados
+  1) Restaurar para volver a usar Aegis y Bitwarden
+  2) Descifrar para inspeccion de emergencia
   3) Inicializar un backup nuevo
 EOF
   read -r -p '> ' menu_choice
   case "$menu_choice" in
-    1) mode="recover" ;;
-    2) mode="restore-only" ;;
+    1) mode="restore-only" ;;
+    2) mode="recover" ;;
     3) mode="new-backup" ;;
     *) printf 'Error: opcion invalida.\n' >&2; exit 1 ;;
   esac
@@ -302,9 +306,9 @@ run_recovery() {
   fi
 
   "$script_dir/generateTargetFromZipFile.sh" "${recovery_args[@]}"
-  printf '\nRecovery complete.\n'
+  printf '\nEmergency plaintext inspection output generated.\n'
   printf 'Encrypted exports: %s/source\n' "$secrets_path"
-  printf 'Decrypted JSON files: %s/target\n' "$target_root_arg"
+  printf 'Plaintext inspection output: %s/target\n' "$target_root_arg"
   printf 'Remove the plaintext target when you finish.\n'
 }
 
@@ -316,6 +320,7 @@ run_restore_only() {
     --secrets-path "$secrets_path" \
     --source-root "$secrets_path"
   printf '\nEncrypted exports restored at: %s/source\n' "$secrets_path"
+  printf 'Import those encrypted exports into Aegis and Bitwarden to resume normal use.\n'
 }
 
 run_new_backup() {
