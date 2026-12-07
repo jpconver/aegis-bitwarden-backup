@@ -67,6 +67,37 @@ applications request them. Make all changes inside Aegis or Bitwarden, not in
 `target/`. The plaintext `target/` output is only for emergency inspection and
 is never used to build the next backup.
 
+### Generate An Emergency 2FA Code Without A Phone
+
+If you do not yet have an Android phone, generate a standard TOTP directly from
+an encrypted Aegis export:
+
+```bash
+./generateOtp.py
+```
+
+Without arguments, the utility resolves `AEGIS_SECRETS_PATH` from the environment
+or `~/.config/aegis/config.env`, finds `source/aegis-*.json`, and asks which
+export to use when more than one exists. You can still override discovery by
+passing an explicit path.
+
+It asks for the export password, decrypts the vault only in process memory,
+lists the account names without displaying their seeds, and lets you select one
+entry. Copy the temporary code it prints into the service login. It does not
+create `target/` or write decrypted JSON, seeds, or passwords to disk.
+
+You can also enter a Base32 seed through a hidden prompt when no Aegis export is
+available:
+
+```bash
+./generateOtp.py --manual
+```
+
+This emergency utility currently supports standard TOTP entries using SHA-1,
+SHA-256, or SHA-512. It rejects HOTP, Steam, mOTP, Yandex, and other entry types
+instead of producing a potentially incorrect code. Make sure the computer's
+clock is synchronized before using the generated code.
+
 ## Configure Dropbox Upload (Optional)
 
 Complete this step after recovery if you want future archives uploaded to
@@ -384,6 +415,7 @@ python3 ./uploadToDropbox.py \
 - `generateTargetFromZipFile.sh`: restores `source/` and then generates `target/`.
 - `decodeAegis.py`: decrypts encrypted Aegis JSON exports.
 - `decodeBitwarden.py`: decrypts password-protected encrypted Bitwarden JSON exports.
+- `generateOtp.py`: generates one emergency TOTP without persisting decrypted Aegis data.
 - `authenticateDropbox.py`: creates the initial Dropbox refresh-token credentials file.
 - `uploadToDropbox.py`: uploads `source.7z` and optionally its checksum.
 - `copyToUsb.sh`: copies the archive, checksum, and backups to removable storage.
@@ -394,6 +426,7 @@ Most scripts support `--help`:
 ```bash
 ./bootstrap.sh --help
 ./configureDropbox.sh --help
+./generateOtp.py --help
 ./zipSource.sh --help
 ./generateSourceFromZipFile.sh --help
 ./generateTargetFromSource.sh --help
@@ -403,6 +436,7 @@ Most scripts support `--help`:
 ## Security Model
 
 - Normal workflows prompt for passwords interactively.
+- `generateOtp.py` decrypts Aegis data only in process memory and disables core dumps when supported.
 - The shell scripts pass decoder passwords to Python through `stdin`, not through argv or environment variables.
 - `target/` is kept by default for inspection. Use `--cleanup-target` when you want it removed automatically on exit.
 - `source.7z.sha256` detects accidental corruption only. It is not an authenticity check if an attacker can replace both files.

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+import base64
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -9,6 +12,7 @@ from pathlib import Path
 
 import authenticateDropbox
 import config
+import generateOtp
 import uploadToDropbox
 
 
@@ -20,6 +24,7 @@ RESTORE_SOURCE = ROOT / "generateSourceFromZipFile.sh"
 GENERATE_TARGET = ROOT / "generateTargetFromSource.sh"
 GENERATE_TARGET_FROM_ZIP = ROOT / "generateTargetFromZipFile.sh"
 BOOTSTRAP = ROOT / "bootstrap.sh"
+GENERATE_OTP = ROOT / "generateOtp.py"
 
 
 class DecodeSmokeTests(unittest.TestCase):
@@ -36,6 +41,125 @@ class DecodeSmokeTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("no existe el archivo de entrada", result.stderr.lower())
+
+
+class GenerateOtpTests(unittest.TestCase):
+    """Tests emergency TOTP generation using only synthetic secrets."""
+
+    def test_generate_totp_matches_rfc_6238_vectors(self):
+        vectors = (
+            ("SHA1", b"12345678901234567890", "94287082"),
+            ("SHA256", b"12345678901234567890123456789012", "46119246"),
+            (
+                "SHA512",
+                b"1234567890123456789012345678901234567890123456789012345678901234",
+                "90693936",
+            ),
+        )
+
+        for algorithm, raw_secret, expected_code in vectors:
+            with self.subTest(algorithm=algorithm):
+                secret = base64.b32encode(raw_secret).decode("ascii")
+                code, remaining = generateOtp.generate_totp(
+                    secret,
+                    algorithm=algorithm,
+                    digits=8,
+                    period=30,
+                    timestamp=59,
+                )
+
+                self.assertEqual(code, expected_code)
+                self.assertEqual(remaining, 1)
+
+    def test_cli_reads_encrypted_aegis_export_without_plaintext_output(self):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            source_path = temp_path / "source"
+            source_path.mkdir()
+            export_path = source_path / "aegis-synthetic.json"
+            password = "synthetic-password"
+            seed = "JBSWY3DPEHPK3PXP"
+            salt = bytes(range(32))
+            master_key = bytes(range(32, 64))
+            wrapper_key = hashlib.scrypt(
+                password.encode("utf-8"), salt=salt, n=1024, r=8, p=1, dklen=32
+            )
+            key_nonce = bytes(range(12))
+            encrypted_key_and_tag = AESGCM(wrapper_key).encrypt(key_nonce, master_key, None)
+            db_nonce = bytes(range(12, 24))
+            plain_db = json.dumps(
+                {
+                    "version": 3,
+                    "entries": [
+                        {
+                            "type": "totp",
+                            "name": "synthetic-account",
+                            "issuer": "Synthetic Service",
+                            "info": {
+                                "secret": seed,
+                                "algo": "SHA1",
+                                "digits": 6,
+                                "period": 30,
+                            },
+                        }
+                    ],
+                    "groups": [],
+                }
+            ).encode("utf-8")
+            encrypted_db_and_tag = AESGCM(master_key).encrypt(db_nonce, plain_db, None)
+            vault = {
+                "version": 1,
+                "header": {
+                    "slots": [
+                        {
+                            "type": 1,
+                            "key": encrypted_key_and_tag[:-16].hex(),
+                            "key_params": {
+                                "nonce": key_nonce.hex(),
+                                "tag": encrypted_key_and_tag[-16:].hex(),
+                            },
+                            "n": 1024,
+                            "r": 8,
+                            "p": 1,
+                            "salt": salt.hex(),
+                        }
+                    ],
+                    "params": {
+                        "nonce": db_nonce.hex(),
+                        "tag": encrypted_db_and_tag[-16:].hex(),
+                    },
+                },
+                "db": base64.b64encode(encrypted_db_and_tag[:-16]).decode("ascii"),
+            }
+            export_path.write_text(json.dumps(vault), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(GENERATE_OTP),
+                    "--entry",
+                    "1",
+                    "--password-stdin",
+                ],
+                input=password + "\n",
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env={**os.environ, "AEGIS_SECRETS_PATH": str(temp_path)},
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Synthetic Service", result.stdout)
+            self.assertIn("Código:", result.stdout)
+            self.assertNotIn(seed, result.stdout + result.stderr)
+            self.assertEqual([path.name for path in temp_path.iterdir()], ["source"])
+            self.assertEqual([path.name for path in source_path.iterdir()], [export_path.name])
+
+
+class DecodeBitwardenSmokeTests(unittest.TestCase):
+    """Smoke tests for the Bitwarden decoder entrypoint."""
 
     def test_decode_bitwarden_exits_with_error_when_input_file_is_missing(self):
         """Verifies decodeBitwarden.py basic error handling for a missing input file."""
