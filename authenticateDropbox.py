@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import base64
+import getpass
 import json
 import os
 import secrets
@@ -100,8 +101,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Obtiene refresh token de Dropbox para uso offline."
     )
-    parser.add_argument("--app-key", required=True, help="Dropbox app key")
-    parser.add_argument("--app-secret", required=True, help="Dropbox app secret")
+    parser.add_argument("--app-key", help="Dropbox app key (se solicita si se omite)")
+    parser.add_argument(
+        "--app-secret",
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument(
         "--listen-host",
         default="127.0.0.1",
@@ -125,10 +129,17 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    app_key = args.app_key or input("Dropbox App key: ").strip()
+    if not app_key:
+        parser.error("Dropbox App key no puede estar vacío")
+    app_secret = args.app_secret or getpass.getpass("Dropbox App secret: ")
+    if not app_secret:
+        parser.error("Dropbox App secret no puede estar vacío")
+
     redirect_uri = f"http://{args.listen_host}:{args.listen_port}/callback"
     state = secrets.token_urlsafe(24)
     authorize_url = build_authorize_url(
-        app_key=args.app_key,
+        app_key=app_key,
         redirect_uri=redirect_uri,
         state=state,
     )
@@ -175,8 +186,8 @@ def main() -> int:
         return 1
 
     token_payload = exchange_code_for_token(
-        app_key=args.app_key,
-        app_secret=args.app_secret,
+        app_key=app_key,
+        app_secret=app_secret,
         code=server.auth_code,
         redirect_uri=redirect_uri,
     )
@@ -189,13 +200,11 @@ def main() -> int:
     print("Authorization OK.")
     print(f"account_id: {token_payload.get('account_id', '')}")
     print(f"scope: {token_payload.get('scope', '')}")
-    print("refresh_token:")
-    print(refresh_token)
 
     if args.credentials_file:
         payload = {
-            "app_key": args.app_key,
-            "app_secret": args.app_secret,
+            "app_key": app_key,
+            "app_secret": app_secret,
             "refresh_token": refresh_token,
         }
         write_credentials(Path(args.credentials_file), payload)

@@ -67,6 +67,38 @@ applications request them. Make all changes inside Aegis or Bitwarden, not in
 `target/`. The plaintext `target/` output is only for emergency inspection and
 is never used to build the next backup.
 
+## Configure Dropbox Upload (Optional)
+
+Complete this step after recovery if you want future archives uploaded to
+Dropbox. It is not required to restore or use the local backup, and it does not
+download an existing archive from Dropbox.
+
+In the [Dropbox App Console](https://www.dropbox.com/developers/apps), create a
+scoped app, enable `files.content.write`, and add this redirect URI:
+
+```text
+http://127.0.0.1:53682/callback
+```
+
+Then run the setup assistant:
+
+```bash
+./bootstrap.sh --configure-dropbox
+```
+
+You can also run `./configureDropbox.sh` directly when you only need to renew
+or replace the credentials. The assistant asks for the App key, reads the App
+secret without displaying it, opens the OAuth authorization page, and writes
+the resulting credentials to `~/.config/aegis/dropbox.json` with owner-only
+permissions. It never asks you to place credentials in a tracked script and
+does not display the refresh token.
+
+Once configured, upload the current archive with:
+
+```bash
+./uploadToDropbox.sh
+```
+
 ## Update The Backup After Changes
 
 Use this flow when Aegis or Bitwarden changed and you need to refresh the
@@ -278,51 +310,10 @@ In each Bitwarden vault:
 4. Save the file.
 5. Copy it into `source/` as either `bitwarden-diario.json` or `bitwarden-vault.json`.
 
-## Dropbox Upload
+## Advanced Dropbox Upload Options
 
-Dropbox upload is optional. It uploads `source.7z` and, when requested,
-`source.7z.sha256`.
-
-### Create A Dropbox App
-
-In the Dropbox App Console:
-
-```text
-https://www.dropbox.com/developers/apps
-```
-
-Create a scoped app, then open the application page and copy the values shown
-as `App key` and `App secret`. Enable `files.content.write`, and add this
-redirect URI:
-
-```text
-http://127.0.0.1:53682/callback
-```
-
-### Create Local Credentials
-
-Edit `authenticateDropbox.sh` and replace the placeholder app key and app
-secret, or run the Python command directly:
-
-```bash
-python3 ./authenticateDropbox.py \
-  --app-key YOUR_DROPBOX_APP_KEY \
-  --app-secret YOUR_DROPBOX_APP_SECRET \
-  --credentials-file ~/.config/aegis/dropbox.json
-```
-
-This stores a local credentials JSON containing the app key, app secret, and
-refresh token. Do not commit that file.
-
-### Upload
-
-Use the wrapper:
-
-```bash
-./uploadToDropbox.sh
-```
-
-Or call Python directly:
+The normal upload includes `source.7z` and its checksum. To call Python
+directly:
 
 ```bash
 python3 ./uploadToDropbox.py \
@@ -338,18 +329,10 @@ python3 ./uploadToDropbox.py \
   --dropbox-folder /backups/aegis
 ```
 
-You can also pass credentials through flags:
-
-```bash
-python3 ./uploadToDropbox.py \
-  --app-key YOUR_DROPBOX_APP_KEY \
-  --app-secret YOUR_DROPBOX_APP_SECRET \
-  --refresh-token YOUR_DROPBOX_REFRESH_TOKEN
-```
-
 ## Scripts
 
 - `bootstrap.sh`: automates first-time setup, local archive recovery, and new-backup initialization.
+- `configureDropbox.sh`: securely configures local Dropbox OAuth credentials.
 - `zipSource.sh`: compresses `source/` into `source.7z` and writes `source.7z.sha256`.
 - `generateSourceFromZipFile.sh`: verifies the checksum when present and restores `source/`.
 - `generateTargetFromSource.sh`: generates temporary decrypted `target/` output.
@@ -365,6 +348,7 @@ Most scripts support `--help`:
 
 ```bash
 ./bootstrap.sh --help
+./configureDropbox.sh --help
 ./zipSource.sh --help
 ./generateSourceFromZipFile.sh --help
 ./generateTargetFromSource.sh --help

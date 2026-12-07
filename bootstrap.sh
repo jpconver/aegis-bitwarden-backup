@@ -17,11 +17,13 @@ Uso:
   ./bootstrap.sh --restore PATH [opciones]
   ./bootstrap.sh --inspect PATH [opciones]
   ./bootstrap.sh --new-backup [opciones]
+  ./bootstrap.sh --configure-dropbox [opciones]
 
 Modos:
   --restore PATH             Restaura los exports cifrados para uso normal
   --inspect PATH             Ademas genera plaintext para inspeccion de emergencia
   --new-backup               Inicializa o genera un backup desde source/
+  --configure-dropbox        Configura OAuth para futuras subidas a Dropbox
 
 Aliases compatibles:
   --restore-only PATH        Alias de --restore
@@ -33,6 +35,9 @@ Opciones:
   --target-root PATH         Directorio base para la salida plaintext
   --paranoid                 Exige usar /dev/shm para la salida plaintext
   --skip-venv                No crea ni activa .venv
+  --app-key KEY              Dropbox App key (solo con --configure-dropbox)
+  --force                    Reemplaza credenciales de Dropbox existentes
+  --no-browser               No abre el navegador durante OAuth
   -h, --help                 Muestra esta ayuda
 
 Sin un modo, muestra un menu interactivo.
@@ -46,6 +51,7 @@ secrets_path="$(aegis_resolve_secrets_path)"
 target_root_arg=""
 paranoid_mode=0
 skip_venv=0
+dropbox_args=()
 
 set_mode() {
   local requested_mode="$1"
@@ -72,6 +78,19 @@ while [[ $# -gt 0 ]]; do
       ;;
     --new-backup)
       set_mode new-backup
+      shift
+      ;;
+    --configure-dropbox)
+      set_mode configure-dropbox
+      shift
+      ;;
+    --app-key)
+      [[ $# -ge 2 ]] || { printf 'Error: --app-key requiere un valor.\n' >&2; exit 1; }
+      dropbox_args+=(--app-key "$2")
+      shift 2
+      ;;
+    --force|--no-browser)
+      dropbox_args+=("$1")
       shift
       ;;
     --checksum)
@@ -108,6 +127,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ ${#dropbox_args[@]} -gt 0 && "$mode" != "configure-dropbox" ]]; then
+  printf 'Error: --app-key, --force y --no-browser solo aplican a --configure-dropbox.\n' >&2
+  exit 1
+fi
+
 if [[ -z "$mode" ]]; then
   if [[ ! -t 0 ]]; then
     printf 'Error: indica un modo cuando stdin no es interactivo.\n' >&2
@@ -121,12 +145,14 @@ Que queres hacer?
   1) Restaurar para volver a usar Aegis y Bitwarden
   2) Descifrar para inspeccion de emergencia
   3) Inicializar un backup nuevo
+  4) Configurar Dropbox para futuras subidas
 EOF
   read -r -p '> ' menu_choice
   case "$menu_choice" in
     1) mode="restore-only" ;;
     2) mode="recover" ;;
     3) mode="new-backup" ;;
+    4) mode="configure-dropbox" ;;
     *) printf 'Error: opcion invalida.\n' >&2; exit 1 ;;
   esac
 fi
@@ -350,10 +376,16 @@ EOF
   printf '\nEncrypted backup created at: %s/source.7z\n' "$secrets_path"
 }
 
+run_configure_dropbox() {
+  require_command python3
+  "$script_dir/configureDropbox.sh" "${dropbox_args[@]}"
+}
+
 prepare_base
 
 case "$mode" in
   recover) run_recovery ;;
   restore-only) run_restore_only ;;
   new-backup) run_new_backup ;;
+  configure-dropbox) run_configure_dropbox ;;
 esac

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import authenticateDropbox
 import config
 import uploadToDropbox
 
@@ -229,6 +230,49 @@ class UploadDefaultsTests(unittest.TestCase):
             files = uploadToDropbox.default_files(secrets_path, include_checksum=True)
 
             self.assertEqual(files, [archive_path, checksum_path])
+
+
+class DropboxAuthenticationTests(unittest.TestCase):
+    """Tests local credential persistence without contacting Dropbox."""
+
+    def test_write_credentials_uses_owner_only_permissions(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            credentials_path = Path(temp_dir) / "state" / "dropbox.json"
+            payload = {
+                "app_key": "example-key",
+                "app_secret": "example-secret",
+                "refresh_token": "example-token",
+            }
+
+            authenticateDropbox.write_credentials(credentials_path, payload)
+
+            self.assertEqual(credentials_path.stat().st_mode & 0o777, 0o600)
+            contents = credentials_path.read_text(encoding="utf-8")
+            self.assertIn('"refresh_token": "example-token"', contents)
+
+    def test_configure_script_preserves_existing_credentials_without_force(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            credentials_path = Path(temp_dir) / "dropbox.json"
+            credentials_path.write_text("keep-me\n", encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    str(ROOT / "configureDropbox.sh"),
+                    "--credentials-file",
+                    str(credentials_path),
+                    "--app-key",
+                    "example-key",
+                ],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("--force", result.stderr)
+            self.assertEqual(credentials_path.read_text(encoding="utf-8"), "keep-me\n")
 
 
 class ConfigResolutionTests(unittest.TestCase):
