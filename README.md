@@ -73,14 +73,13 @@ Complete this step after recovery if you want future archives uploaded to
 Dropbox. It is not required to restore or use the local backup, and it does not
 download an existing archive from Dropbox.
 
-In the [Dropbox App Console](https://www.dropbox.com/developers/apps), create a
-scoped app, enable `files.content.write`, and add this redirect URI:
+Normally, the Dropbox app already exists in your account. Open the
+[Dropbox App Console](https://www.dropbox.com/developers/apps), select that app,
+and keep its **Settings** page available so you can copy the App key and reveal
+the App secret when the assistant requests them. Do not put either value in a
+tracked file.
 
-```text
-http://127.0.0.1:53682/callback
-```
-
-Then run the setup assistant:
+Run the setup assistant and authorize the existing app in the browser:
 
 ```bash
 ./bootstrap.sh --configure-dropbox
@@ -92,6 +91,12 @@ secret without displaying it, opens the OAuth authorization page, and writes
 the resulting credentials to `~/.config/aegis/dropbox.json` with owner-only
 permissions. It never asks you to place credentials in a tracked script and
 does not display the refresh token.
+
+The existing redirect URI and permissions should remain configured in Dropbox.
+If authorization fails, verify that **Settings -> OAuth 2 -> Redirect URIs**
+contains exactly `http://127.0.0.1:53682/callback`, and that **Permissions** has
+`files.content.write` enabled. An app in **Development** status is sufficient
+when it is used only with your own Dropbox account.
 
 Once configured, upload the current archive with:
 
@@ -309,6 +314,46 @@ In each Bitwarden vault:
 3. Select `Use same vault password`.
 4. Save the file.
 5. Copy it into `source/` as either `bitwarden-diario.json` or `bitwarden-vault.json`.
+
+## Recreate The Dropbox App (Only If Needed)
+
+This is not part of a normal laptop recovery. Use these instructions only if
+the original Dropbox app was deleted, its configuration is no longer
+available, or you are moving the backup to another Dropbox account.
+
+In the [Dropbox App Console](https://www.dropbox.com/developers/apps), select
+**Create app** and configure it as follows:
+
+1. Under **Choose an API**, select **Scoped access**.
+2. Under **Choose the type of access you need**, select **App folder**. The
+   backup utility does not need access to the rest of your Dropbox.
+3. Enter a unique, backup-specific app name and select **Create app**.
+4. Open **Permissions**, enable only `files.content.write`, and submit the
+   change.
+5. Open **Settings** and add this exact value under **OAuth 2 -> Redirect URIs**:
+
+   ```text
+   http://127.0.0.1:53682/callback
+   ```
+
+6. Turn off **Allow public clients**. The current assistant uses the OAuth code
+   flow with an App secret, not PKCE or the implicit grant.
+7. Do not generate a temporary access token. Run
+   `./bootstrap.sh --configure-dropbox` and let the assistant complete OAuth and
+   create the refresh-token credentials instead.
+
+The App key identifies the application, while the App secret and refresh token
+are credentials and must not be shared or committed. With **App folder**
+access, the default upload is stored under approximately:
+
+```text
+Dropbox/Apps/<app-name>/backups/source.7z
+Dropbox/Apps/<app-name>/backups/source.7z.sha256
+```
+
+For background on these choices, see Dropbox's official
+[Developer Console guide](https://docs.dropboxapi.com/dropbox-api/docs/get-started/tutorial/app-console)
+and [OAuth guide](https://docs.dropboxapi.com/dropbox-api/docs/oauth).
 
 ## Advanced Dropbox Upload Options
 
